@@ -403,9 +403,11 @@ class YtDlpService {
           : (estimate == null || audioSize == null
               ? null
               : estimate + audioSize);
+      // Avoid pinning to a site-specific format ID: extractors such as
+      // Dailymotion can expose a different ID by the time the download starts.
       final selector = hasAudio
-          ? format['format_id']?.toString() ?? 'best[height<=$height]'
-          : 'bestvideo[height<=$height]+bestaudio/best[height<=$height]';
+          ? 'best[height<=$height]/best'
+          : 'bestvideo[height<=$height]+bestaudio/best[height<=$height]/best';
       return VideoQualityOption(
           formatSelector: selector, height: height, estimatedSizeBytes: size);
     }).toList();
