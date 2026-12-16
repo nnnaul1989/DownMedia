@@ -20,8 +20,10 @@ class MediaExtractorException implements Exception {
 class YtDlpService {
   YtDlpService({http.Client? client}) : _client = client ?? http.Client();
 
-  static const _releaseRoot = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download';
-  static const _denoRoot = 'https://github.com/denoland/deno/releases/latest/download';
+  static const _releaseRoot =
+      'https://github.com/yt-dlp/yt-dlp/releases/latest/download';
+  static const _denoRoot =
+      'https://github.com/denoland/deno/releases/latest/download';
   final http.Client _client;
   Future<_EnginePaths>? _engineFuture;
   Future<String?>? _ffmpegPathFuture;
@@ -31,12 +33,14 @@ class YtDlpService {
     void Function(String message)? onStatus,
   }) async {
     if (!Platform.isMacOS) {
-      throw UnsupportedError('Trích xuất link từ website đặc biệt hiện được bật trên macOS trước.');
+      throw UnsupportedError(
+          'Trích xuất link từ website đặc biệt hiện được bật trên macOS trước.');
     }
     final engines = await _getEngines(onStatus);
     final uri = Uri.parse(url);
     final isPlaylist = _isPlaylistUrl(uri);
-    if (isPlaylist) onStatus?.call('Đang đọc video và chất lượng trong playlist…');
+    if (isPlaylist)
+      onStatus?.call('Đang đọc video và chất lượng trong playlist…');
     final args = <String>[
       '--ignore-config',
       '--no-warnings',
@@ -48,42 +52,52 @@ class YtDlpService {
       'ejs:github',
       '--dump-single-json',
       '--skip-download',
-      if (isPlaylist) ...['--no-flat-playlist', '--playlist-end', '100'] else '--no-playlist',
+      if (isPlaylist) ...['--no-flat-playlist', '--playlist-end', '100'] else
+        '--no-playlist',
       url,
     ];
-    final result = await Process.run(engines.ytDlp.path, args, runInShell: false);
+    final result =
+        await Process.run(engines.ytDlp.path, args, runInShell: false);
     if (result.exitCode != 0) {
       throw _extractorError(result.stderr.toString());
     }
     final stdout = result.stdout.toString().trim();
-    if (stdout.isEmpty) throw Exception('Nguồn này không trả về thông tin video.');
+    if (stdout.isEmpty)
+      throw Exception('Nguồn này không trả về thông tin video.');
     final info = jsonDecode(stdout);
-    if (info is! Map<String, dynamic>) throw Exception('Không đọc được thông tin media từ nguồn này.');
+    if (info is! Map<String, dynamic>)
+      throw Exception('Không đọc được thông tin media từ nguồn này.');
     final ffmpeg = await _findFfmpeg();
     final entries = info['entries'];
     if (entries is List) {
       final items = <MediaItem>[];
       for (final entry in entries.whereType<Map>()) {
-        final item = _playlistItem(entry, info, uri, ffmpegAvailable: ffmpeg != null);
+        final item =
+            _playlistItem(entry, info, uri, ffmpegAvailable: ffmpeg != null);
         if (item != null) items.add(item);
         if (items.length >= 100) break;
       }
       if (items.isNotEmpty) return items;
     }
     final item = _item(info, uri, ffmpegAvailable: ffmpeg != null);
-    return item == null ? throw Exception('Nguồn này không có video hoặc ảnh tải được.') : [item];
+    return item == null
+        ? throw Exception('Nguồn này không có video hoặc ảnh tải được.')
+        : [item];
   }
 
-  Future<File> download(MediaItem item, String directory, {String? formatSelector, void Function(double)? onProgress}) async {
+  Future<File> download(MediaItem item, String directory,
+      {String? formatSelector, void Function(double?)? onProgress}) async {
     if (!Platform.isMacOS) {
-      throw UnsupportedError('Tải từ nguồn đặc biệt hiện được bật trên macOS trước.');
+      throw UnsupportedError(
+          'Tải từ nguồn đặc biệt hiện được bật trên macOS trước.');
     }
     final engines = await _getEngines();
     final folder = Directory(directory);
     if (!await folder.exists()) await folder.create(recursive: true);
     final stem = await _uniqueStem(folder, _stem(item.fileName));
     final output = '${folder.path}${Platform.pathSeparator}$stem.%(ext)s';
-    final selectedQualityNeedsFfmpeg = formatSelector?.contains('+bestaudio') ?? false;
+    final selectedQualityNeedsFfmpeg =
+        formatSelector?.contains('+bestaudio') ?? false;
     final args = <String>[
       '--ignore-config',
       '--no-warnings',
@@ -96,22 +110,38 @@ class YtDlpService {
       '--no-playlist',
       '--newline',
       '--progress',
+      '--progress-template',
+      'download:MEDIA_SAVER_PROGRESS:%(progress._percent_str)s',
       '--format',
       formatSelector ?? 'best',
-      if (selectedQualityNeedsFfmpeg) ...['--ffmpeg-location', (await _findFfmpeg()) ?? 'ffmpeg'],
+      if (selectedQualityNeedsFfmpeg) ...[
+        '--ffmpeg-location',
+        (await _findFfmpeg()) ?? 'ffmpeg'
+      ],
       '--output',
       output,
       '--print',
       'after_move:filepath',
       item.url,
     ];
-    final process = await Process.start(engines.ytDlp.path, args, runInShell: false);
-    final stdoutFuture = process.stdout.transform(utf8.decoder).join();
-    final stderrFuture = process.stderr.transform(utf8.decoder).transform(const LineSplitter()).map((line) {
-      final match = RegExp(r'(\d+(?:\.\d+)?)%').firstMatch(line);
-      if (match != null) onProgress?.call((double.parse(match.group(1)!) / 100).clamp(0, 1));
-      return line;
-    }).join('\n');
+    onProgress?.call(null);
+    final process =
+        await Process.start(engines.ytDlp.path, args, runInShell: false);
+    Future<String> collect(Stream<List<int>> stream) async {
+      final lines = <String>[];
+      await for (final line
+          in stream.transform(utf8.decoder).transform(const LineSplitter())) {
+        lines.add(line);
+        final match = RegExp(r'(\d+(?:\.\d+)?)%').firstMatch(line);
+        if (match != null)
+          onProgress?.call((double.parse(match.group(1)!) / 100).clamp(0, 1));
+      }
+      return lines.join('\n');
+    }
+
+    // yt-dlp versions and extractors may route progress differently; observe both pipes.
+    final stdoutFuture = collect(process.stdout);
+    final stderrFuture = collect(process.stderr);
     final exitCode = await process.exitCode;
     final stdout = await stdoutFuture;
     final stderr = await stderrFuture;
@@ -129,16 +159,19 @@ class YtDlpService {
     }
     final matches = await folder
         .list()
-        .where((entity) => entity is File && _stem(entity.uri.pathSegments.last) == stem)
+        .where((entity) =>
+            entity is File && _stem(entity.uri.pathSegments.last) == stem)
         .cast<File>()
         .toList();
     if (matches.isNotEmpty) return matches.first;
     throw Exception('yt-dlp hoàn tất nhưng không tìm thấy tệp đầu ra.');
   }
 
-  Future<_EnginePaths> _ensureEngines([void Function(String message)? onStatus]) async {
+  Future<_EnginePaths> _ensureEngines(
+      [void Function(String message)? onStatus]) async {
     final support = await getApplicationSupportDirectory();
-    final folder = Directory('${support.path}${Platform.pathSeparator}media_saver${Platform.pathSeparator}engines');
+    final folder = Directory(
+        '${support.path}${Platform.pathSeparator}media_saver${Platform.pathSeparator}engines');
     if (!await folder.exists()) await folder.create(recursive: true);
     final ytDlp = File('${folder.path}${Platform.pathSeparator}yt-dlp_macos');
     final deno = File('${folder.path}${Platform.pathSeparator}deno');
@@ -165,7 +198,8 @@ class YtDlpService {
         asset,
         archive,
       );
-      final unzip = await Process.run('/usr/bin/unzip', ['-oq', archive.path, '-d', folder.path]);
+      final unzip = await Process.run(
+          '/usr/bin/unzip', ['-oq', archive.path, '-d', folder.path]);
       if (unzip.exitCode != 0 || !await deno.exists()) {
         throw Exception('Không giải nén được Deno để xử lý link YouTube.');
       }
@@ -175,7 +209,8 @@ class YtDlpService {
     return _EnginePaths(ytDlp, deno);
   }
 
-  Future<_EnginePaths> _getEngines([void Function(String message)? onStatus]) async {
+  Future<_EnginePaths> _getEngines(
+      [void Function(String message)? onStatus]) async {
     final pending = _engineFuture ??= _ensureEngines(onStatus);
     try {
       return await pending;
@@ -185,22 +220,27 @@ class YtDlpService {
     }
   }
 
-  Future<void> _downloadVerified(Uri binaryUrl, Uri checksumUrl, String assetName, File destination) async {
-    final checksumResponse = await _client.get(checksumUrl).timeout(const Duration(seconds: 45));
+  Future<void> _downloadVerified(Uri binaryUrl, Uri checksumUrl,
+      String assetName, File destination) async {
+    final checksumResponse =
+        await _client.get(checksumUrl).timeout(const Duration(seconds: 45));
     if (checksumResponse.statusCode != 200) {
       throw Exception('Không lấy được checksum chính thức cho $assetName.');
     }
     final expected = _expectedChecksum(checksumResponse.body, assetName);
     final request = http.Request('GET', binaryUrl);
-    final response = await _client.send(request).timeout(const Duration(minutes: 3));
-    if (response.statusCode != 200) throw Exception('Không tải được bộ chạy $assetName.');
+    final response =
+        await _client.send(request).timeout(const Duration(minutes: 3));
+    if (response.statusCode != 200)
+      throw Exception('Không tải được bộ chạy $assetName.');
     final temporary = File('${destination.path}.download');
     final sink = temporary.openWrite();
     await response.stream.pipe(sink);
     final actual = (await sha256.bind(temporary.openRead()).first).toString();
     if (actual != expected) {
       await temporary.delete();
-      throw Exception('Checksum không khớp cho $assetName; tệp tải xuống đã bị loại bỏ.');
+      throw Exception(
+          'Checksum không khớp cho $assetName; tệp tải xuống đã bị loại bỏ.');
     }
     if (await destination.exists()) await destination.delete();
     await temporary.rename(destination.path);
@@ -208,23 +248,29 @@ class YtDlpService {
 
   String _expectedChecksum(String sums, String assetName) {
     for (final line in const LineSplitter().convert(sums)) {
-      final match = RegExp(r'^([a-fA-F0-9]{64})\s+\*?(.+)$').firstMatch(line.trim());
-      if (match != null && match.group(2)!.trim() == assetName) return match.group(1)!.toLowerCase();
+      final match =
+          RegExp(r'^([a-fA-F0-9]{64})\s+\*?(.+)$').firstMatch(line.trim());
+      if (match != null && match.group(2)!.trim() == assetName)
+        return match.group(1)!.toLowerCase();
     }
-    final directHash = RegExp(r'^([a-fA-F0-9]{64})').firstMatch(sums.trim())?.group(1);
+    final directHash =
+        RegExp(r'^([a-fA-F0-9]{64})').firstMatch(sums.trim())?.group(1);
     if (directHash != null) return directHash.toLowerCase();
     throw Exception('Checksum chính thức không có mục $assetName.');
   }
 
   Future<void> _makeExecutable(File file) async {
     final result = await Process.run('/bin/chmod', ['700', file.path]);
-    if (result.exitCode != 0) throw Exception('Không thể chuẩn bị bộ chạy ${file.uri.pathSegments.last}.');
+    if (result.exitCode != 0)
+      throw Exception(
+          'Không thể chuẩn bị bộ chạy ${file.uri.pathSegments.last}.');
   }
 
   Future<String> _macArchitecture() async {
     final result = await Process.run('/usr/bin/uname', ['-m']);
     final architecture = result.stdout.toString().trim();
-    if (architecture == 'arm64' || architecture == 'x86_64') return architecture;
+    if (architecture == 'arm64' || architecture == 'x86_64')
+      return architecture;
     throw UnsupportedError('Kiến trúc macOS $architecture chưa được hỗ trợ.');
   }
 
@@ -235,12 +281,20 @@ class YtDlpService {
     return !uri.queryParameters.containsKey('v');
   }
 
-  MediaItem? _playlistItem(Map entry, Map<String, dynamic> playlist, Uri base, {required bool ffmpegAvailable}) {
+  MediaItem? _playlistItem(Map entry, Map<String, dynamic> playlist, Uri base,
+      {required bool ffmpegAvailable}) {
     final id = entry['id']?.toString();
     final title = entry['title']?.toString();
     if (title == null || title.isEmpty) return null;
-    final entryUrl = entry['webpage_url']?.toString() ?? entry['original_url']?.toString() ?? entry['url']?.toString();
-    final extractor = (entry['extractor_key'] ?? entry['extractor'] ?? playlist['extractor_key'] ?? '').toString().toLowerCase();
+    final entryUrl = entry['webpage_url']?.toString() ??
+        entry['original_url']?.toString() ??
+        entry['url']?.toString();
+    final extractor = (entry['extractor_key'] ??
+            entry['extractor'] ??
+            playlist['extractor_key'] ??
+            '')
+        .toString()
+        .toLowerCase();
     String? resolved;
     if (entryUrl != null && Uri.tryParse(entryUrl)?.hasScheme == true) {
       resolved = entryUrl;
@@ -255,22 +309,27 @@ class YtDlpService {
       title: title,
       id: id,
       ext: entry['ext']?.toString() ?? 'mp4',
-      source: (playlist['extractor_key'] ?? playlist['extractor'] ?? 'yt-dlp').toString(),
+      source: (playlist['extractor_key'] ?? playlist['extractor'] ?? 'yt-dlp')
+          .toString(),
       thumbnailUrl: _thumbnail(entry),
       qualityOptions: _qualityOptions(entry, ffmpegAvailable: ffmpegAvailable),
     );
   }
 
-  MediaItem? _item(Map<String, dynamic> info, Uri sourceUri, {required bool ffmpegAvailable}) {
+  MediaItem? _item(Map<String, dynamic> info, Uri sourceUri,
+      {required bool ffmpegAvailable}) {
     final title = info['title']?.toString();
     if (title == null || title.isEmpty) return null;
-    final url = info['webpage_url']?.toString() ?? info['original_url']?.toString() ?? sourceUri.toString();
+    final url = info['webpage_url']?.toString() ??
+        info['original_url']?.toString() ??
+        sourceUri.toString();
     return _toMediaItem(
       url: url,
       title: title,
       id: info['id']?.toString(),
       ext: info['ext']?.toString() ?? 'mp4',
-      source: (info['extractor_key'] ?? info['extractor'] ?? 'yt-dlp').toString(),
+      source:
+          (info['extractor_key'] ?? info['extractor'] ?? 'yt-dlp').toString(),
       thumbnailUrl: _thumbnail(info),
       qualityOptions: _qualityOptions(info, ffmpegAvailable: ffmpegAvailable),
     );
@@ -287,8 +346,12 @@ class YtDlpService {
   }) {
     final safeTitle = _sanitize(title);
     final safeId = id == null || id.isEmpty ? '' : ' [$id]';
-    final extension = RegExp(r'^[a-zA-Z0-9]{2,5}$').hasMatch(ext) ? ext.toLowerCase() : 'mp4';
-    final kind = const {'jpg', 'jpeg', 'png', 'webp', 'gif', 'avif'}.contains(extension) ? MediaKind.photo : MediaKind.video;
+    final extension =
+        RegExp(r'^[a-zA-Z0-9]{2,5}$').hasMatch(ext) ? ext.toLowerCase() : 'mp4';
+    final kind =
+        const {'jpg', 'jpeg', 'png', 'webp', 'gif', 'avif'}.contains(extension)
+            ? MediaKind.photo
+            : MediaKind.video;
     return MediaItem(
       url: url,
       kind: kind,
@@ -301,41 +364,56 @@ class YtDlpService {
     );
   }
 
-  List<VideoQualityOption> _qualityOptions(Map info, {required bool ffmpegAvailable}) {
+  List<VideoQualityOption> _qualityOptions(Map info,
+      {required bool ffmpegAvailable}) {
     final formats = info['formats'];
     if (formats is! List) return const [];
     final videoFormats = formats.whereType<Map>().where((format) {
       final height = format['height'];
       final codec = format['vcodec']?.toString();
       final hasAudio = format['acodec'] != null && format['acodec'] != 'none';
-      return height is num && height > 0 && codec != null && codec != 'none' && (hasAudio || ffmpegAvailable);
+      return height is num &&
+          height > 0 &&
+          codec != null &&
+          codec != 'none' &&
+          (hasAudio || ffmpegAvailable);
     }).toList();
     final audioOnly = formats.whereType<Map>().where((format) {
       final codec = format['acodec']?.toString();
       return codec != null && codec != 'none' && format['vcodec'] == 'none';
     }).toList()
-      ..sort((a, b) => ((b['abr'] as num?) ?? 0).compareTo((a['abr'] as num?) ?? 0));
+      ..sort((a, b) =>
+          ((b['abr'] as num?) ?? 0).compareTo((a['abr'] as num?) ?? 0));
     final audioSize = audioOnly.isEmpty ? null : _formatSize(audioOnly.first);
     final byHeight = <int, Map>{};
     for (final format in videoFormats) {
       final height = (format['height'] as num).toInt();
       final old = byHeight[height];
-      if (old == null || ((format['tbr'] as num?) ?? 0) > ((old['tbr'] as num?) ?? 0)) byHeight[height] = format;
+      if (old == null ||
+          ((format['tbr'] as num?) ?? 0) > ((old['tbr'] as num?) ?? 0))
+        byHeight[height] = format;
     }
     final heights = byHeight.keys.toList()..sort((a, b) => b.compareTo(a));
     return heights.map((height) {
       final format = byHeight[height]!;
       final hasAudio = format['acodec'] != null && format['acodec'] != 'none';
       final estimate = _formatSize(format);
-      final size = hasAudio ? estimate : (estimate == null || audioSize == null ? null : estimate + audioSize);
+      final size = hasAudio
+          ? estimate
+          : (estimate == null || audioSize == null
+              ? null
+              : estimate + audioSize);
       final selector = hasAudio
           ? format['format_id']?.toString() ?? 'best[height<=$height]'
           : 'bestvideo[height<=$height]+bestaudio/best[height<=$height]';
-      return VideoQualityOption(formatSelector: selector, height: height, estimatedSizeBytes: size);
+      return VideoQualityOption(
+          formatSelector: selector, height: height, estimatedSizeBytes: size);
     }).toList();
   }
 
-  int? _formatSize(Map format) => (format['filesize'] as num?)?.toInt() ?? (format['filesize_approx'] as num?)?.toInt();
+  int? _formatSize(Map format) =>
+      (format['filesize'] as num?)?.toInt() ??
+      (format['filesize_approx'] as num?)?.toInt();
 
   String? _thumbnail(Map info) {
     final direct = info['thumbnail']?.toString();
@@ -355,7 +433,9 @@ class YtDlpService {
       final candidates = <String>{
         '/opt/homebrew/bin/ffmpeg',
         '/usr/local/bin/ffmpeg',
-        ...?Platform.environment['PATH']?.split(Platform.isWindows ? ';' : ':').map((folder) => '$folder${Platform.pathSeparator}ffmpeg'),
+        ...?Platform.environment['PATH']
+            ?.split(Platform.isWindows ? ';' : ':')
+            .map((folder) => '$folder${Platform.pathSeparator}ffmpeg'),
       };
       for (final candidate in candidates) {
         if (!await File(candidate).exists()) continue;
@@ -400,8 +480,12 @@ class YtDlpService {
   }
 
   MediaExtractorException _extractorError(String stderr) {
-    final diagnostic = stderr.trim().isEmpty ? 'yt-dlp báo lỗi nhưng không trả về log stderr.' : stderr.trim();
-    if (RegExp(r'facebook\.com/login\.php|facebook\.com/checkpoint', caseSensitive: false).hasMatch(stderr)) {
+    final diagnostic = stderr.trim().isEmpty
+        ? 'yt-dlp báo lỗi nhưng không trả về log stderr.'
+        : stderr.trim();
+    if (RegExp(r'facebook\.com/login\.php|facebook\.com/checkpoint',
+            caseSensitive: false)
+        .hasMatch(stderr)) {
       return MediaExtractorException(
         'Facebook chuyển liên kết sang trang đăng nhập. Story có thể cần đăng nhập hoặc không được chia sẻ công khai; app hiện chưa dùng phiên đăng nhập Facebook.',
         'Lỗi yt-dlp khi lấy URL Facebook:\n$diagnostic',
@@ -413,7 +497,8 @@ class YtDlpService {
         .where((line) => line.isNotEmpty)
         .toList();
     final detail = lines.reversed.take(3).toList().reversed.join(' ');
-    final message = detail.isEmpty ? 'Không thể lấy media từ nguồn này.' : detail;
+    final message =
+        detail.isEmpty ? 'Không thể lấy media từ nguồn này.' : detail;
     return MediaExtractorException(
       message.length > 360 ? '${message.substring(0, 357)}…' : message,
       'Lỗi yt-dlp:\n$diagnostic',
