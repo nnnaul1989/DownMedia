@@ -1,5 +1,6 @@
 // ignore: deprecated_member_use
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -186,7 +187,7 @@ class _HomePageState extends State<HomePage> {
                   const SizedBox(height: 14),
                   TextField(controller: _urlController, keyboardType: TextInputType.url, onSubmitted: (_) => _scan(), decoration: const InputDecoration(hintText: 'Dán liên kết video, ảnh hoặc trang web', prefixIcon: Icon(Icons.link_rounded), contentPadding: EdgeInsets.symmetric(vertical: 17))),
                   const SizedBox(height: 12),
-                  Align(alignment: Alignment.centerRight, child: FilledButton.icon(onPressed: _scanning || _saving ? null : _scan, icon: _scanning ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFFF7F3E9))) : const Icon(Icons.search_rounded), label: Text(_scanning ? 'Đang tìm…' : 'Tìm media'), style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14), backgroundColor: const Color(0xFF34423A), foregroundColor: const Color(0xFFF7F3E9)))),
+                  Align(alignment: Alignment.centerRight, child: FilledButton.icon(onPressed: _scanning || _saving ? null : _scan, icon: _scanning ? const SizedBox(width: 24, height: 24, child: _TaijiSpinner()) : const Icon(Icons.search_rounded), label: Text(_scanning ? 'Đang tìm…' : 'Tìm media'), style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14), backgroundColor: const Color(0xFF34423A), foregroundColor: const Color(0xFFF7F3E9)))),
                 ])),
                 if (_items.isNotEmpty) ...[
                   const SizedBox(height: 22),
@@ -230,7 +231,7 @@ class _HomePageState extends State<HomePage> {
                       const SizedBox(height: 12),
                       SizedBox(width: double.infinity, child: OutlinedButton.icon(onPressed: _openSavedFolder, icon: const Icon(Icons.folder_open_outlined), label: const Text('Mở thư mục đã lưu'))),
                     ],
-                    SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: _saving ? null : _save, icon: _saving ? const SizedBox(width: 18, height: 18, child: _TaijiSpinner()) : const Icon(Icons.download_rounded), label: Text(_saving ? (_status ?? 'Đang tải…') : 'Lưu ${_selected.length} tệp'), style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 15), backgroundColor: const Color(0xFF34423A), foregroundColor: const Color(0xFFF7F3E9)))),
+                    SizedBox(width: double.infinity, child: FilledButton.icon(onPressed: _saving ? null : _save, icon: _saving ? const SizedBox(width: 24, height: 24, child: _TaijiSpinner()) : const Icon(Icons.download_rounded), label: Text(_saving ? (_status ?? 'Đang tải…') : 'Lưu ${_selected.length} tệp'), style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 15), backgroundColor: const Color(0xFF34423A), foregroundColor: const Color(0xFFF7F3E9)))),
                   ],
                 ])),
                 if (_status != null) ...[
@@ -351,21 +352,51 @@ class _TaijiSpinnerState extends State<_TaijiSpinner> with SingleTickerProviderS
   @override
   void dispose() { _controller.dispose(); super.dispose(); }
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(animation: _controller, builder: (_, child) => Transform.rotate(angle: _controller.value * 6.28318, child: child), child: const CustomPaint(size: Size(22, 22), painter: _TaijiPainter()));
+  Widget build(BuildContext context) => AnimatedBuilder(animation: _controller, builder: (_, child) => Transform.rotate(angle: _controller.value * 6.28318, child: child), child: const CustomPaint(size: Size(32, 32), painter: _TaijiPainter()));
 }
 
 class _TaijiPainter extends CustomPainter {
   const _TaijiPainter();
   @override
   void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    canvas.drawCircle(rect.center, size.width / 2, Paint()..color = const Color(0xFFE7E1D2).withValues(alpha: .95));
-    final dark = Paint()..color = const Color(0xFF536456).withValues(alpha: .95);
-    final path = Path()..moveTo(size.width / 2, 0)..arcTo(Rect.fromLTWH(0, 0, size.width, size.height), -1.5708, 3.1416, false)..quadraticBezierTo(size.width * .25, size.height * .75, size.width / 2, size.height / 2)..quadraticBezierTo(size.width * .75, size.height * .25, size.width / 2, 0)..close();
+    final center = Offset(size.width / 2, size.height / 2);
+    final unit = size.shortestSide / 32;
+    final ringColor = const Color(0xFF536456).withValues(alpha: .80);
+    final ringPaint = Paint()..color = ringColor..style = PaintingStyle.stroke..strokeWidth = .8 * unit;
+    canvas.drawCircle(center, size.shortestSide * .475, ringPaint);
+
+    // Eight compact trigrams sit on the outer ring, in the same muted ink tone.
+    const patterns = [7, 6, 5, 4, 0, 1, 2, 3];
+    final trigramPaint = Paint()..color = ringColor..strokeWidth = 1.05 * unit..strokeCap = StrokeCap.round;
+    for (var i = 0; i < patterns.length; i++) {
+      final angle = -1.5708 + i * 3.1415926 / 4;
+      final radius = size.shortestSide * .385;
+      canvas.save();
+      canvas.translate(center.dx + radius * math.cos(angle), center.dy + radius * math.sin(angle));
+      canvas.rotate(angle + 1.5708);
+      for (var line = 0; line < 3; line++) {
+        final y = (line - 1) * 2.1 * unit;
+        final yang = patterns[i] & (1 << (2 - line)) != 0;
+        if (yang) {
+          canvas.drawLine(Offset(-2.8 * unit, y), Offset(2.8 * unit, y), trigramPaint);
+        } else {
+          canvas.drawLine(Offset(-2.8 * unit, y), Offset(-.65 * unit, y), trigramPaint);
+          canvas.drawLine(Offset(.65 * unit, y), Offset(2.8 * unit, y), trigramPaint);
+        }
+      }
+      canvas.restore();
+    }
+
+    final radius = size.shortestSide * .295;
+    final rect = Rect.fromCircle(center: center, radius: radius);
+    canvas.drawCircle(center, radius, Paint()..color = const Color(0xFFE7E1D2).withValues(alpha: .97));
+    final dark = Paint()..color = const Color(0xFF536456).withValues(alpha: .97);
+    final path = Path()..moveTo(center.dx, center.dy - radius)..arcTo(rect, -1.5708, 3.1416, false)..quadraticBezierTo(center.dx - radius * .5, center.dy + radius * .5, center.dx, center.dy)..quadraticBezierTo(center.dx + radius * .5, center.dy - radius * .5, center.dx, center.dy - radius)..close();
     canvas.drawPath(path, dark);
-    canvas.drawCircle(Offset(size.width / 2, size.height * .25), size.width * .095, Paint()..color = const Color(0xFFE7E1D2));
-    canvas.drawCircle(Offset(size.width / 2, size.height * .75), size.width * .095, Paint()..color = const Color(0xFF536456));
-    canvas.drawCircle(rect.center, size.width / 2, Paint()..color = const Color(0xFF536456).withValues(alpha: .35)..style = PaintingStyle.stroke..strokeWidth = 1);
+    final dotRadius = radius * .13;
+    canvas.drawCircle(Offset(center.dx, center.dy - radius * .5), dotRadius, Paint()..color = const Color(0xFFE7E1D2));
+    canvas.drawCircle(Offset(center.dx, center.dy + radius * .5), dotRadius, Paint()..color = const Color(0xFF536456));
+    canvas.drawCircle(center, radius, Paint()..color = ringColor.withValues(alpha: .35)..style = PaintingStyle.stroke..strokeWidth = .7 * unit);
   }
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
@@ -374,7 +405,7 @@ class _TaijiPainter extends CustomPainter {
 class _LoadingVeil extends StatelessWidget {
   const _LoadingVeil();
   @override
-  Widget build(BuildContext context) => IgnorePointer(child: ColoredBox(color: const Color(0xFFF0ECE2).withValues(alpha: .22), child: Center(child: Container(padding: const EdgeInsets.all(20), decoration: BoxDecoration(color: const Color(0xFFF8F5ED).withValues(alpha: .72), borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFFCEC5B3).withValues(alpha: .65))), child: const SizedBox(width: 42, height: 42, child: _TaijiSpinner())))));
+  Widget build(BuildContext context) => IgnorePointer(child: ColoredBox(color: const Color(0xFFF0ECE2).withValues(alpha: .22), child: Center(child: Container(padding: const EdgeInsets.all(20), decoration: BoxDecoration(color: const Color(0xFFF8F5ED).withValues(alpha: .72), borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFFCEC5B3).withValues(alpha: .65))), child: const SizedBox(width: 52, height: 52, child: _TaijiSpinner())))));
 }
 
 class _InkSeal extends StatelessWidget {
