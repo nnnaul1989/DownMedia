@@ -125,27 +125,79 @@ class YtDlpService {
       item.url,
     ];
     onProgress?.call(null);
-    final process =
-        await Process.start(engines.ytDlp.path, args, runInShell: false);
-    Future<String> collect(Stream<List<int>> stream) async {
-      final lines = <String>[];
-      await for (final line
-          in stream.transform(utf8.decoder).transform(const LineSplitter())) {
-        lines.add(line);
-        final match = RegExp(r'(\d+(?:\.\d+)?)%').firstMatch(line);
-        if (match != null)
-          onProgress?.call((double.parse(match.group(1)!) / 100).clamp(0, 1));
+    Future<(int, String, String)> run(List<String> commandArgs) async {
+      final process = await Process.start(
+        engines.ytDlp.path,
+        commandArgs,
+        runInShell: false,
+      );
+      Future<String> collect(Stream<List<int>> stream) async {
+        final lines = <String>[];
+        await for (final line
+            in stream.transform(utf8.decoder).transform(const LineSplitter())) {
+          lines.add(line);
+          final match = RegExp(r'(\d+(?:\.\d+)?)%').firstMatch(line);
+          if (match != null) {
+            onProgress?.call(
+              (double.parse(match.group(1)!) / 100).clamp(0, 1),
+            );
+          }
+        }
+        return lines.join('\n');
       }
-      return lines.join('\n');
+
+      final stdoutFuture = collect(process.stdout);
+      final stderrFuture = collect(process.stderr);
+      final exitCode = await process.exitCode;
+      return (exitCode, await stdoutFuture, await stderrFuture);
     }
 
     // yt-dlp versions and extractors may route progress differently; observe both pipes.
-    final stdoutFuture = collect(process.stdout);
-    final stderrFuture = collect(process.stderr);
-    final exitCode = await process.exitCode;
-    final stdout = await stdoutFuture;
-    final stderr = await stderrFuture;
-    if (exitCode != 0) throw _extractorError(stderr);
+    var result = await run(args);
+    if (result.$1 != 0 &&
+        RegExp(r'Requested format is not available', caseSensitive: false)
+            .hasMatch(result.$3)) {
+      // Some sites expose separate audio/video streams only. Retry with yt-dlp's
+      // standard paired-stream selector so the site can refresh its format list.
+      onProgress?.call(null);
+      final fallbackArgs = [...args];
+      final formatIndex = fallbackArgs.indexOf('--format');
+      if (formatIndex >= 0 && formatIndex + 1 < fallbackArgs.length) {
+        fallbackArgs[formatIndex + 1] = 'bestvideo*+bestaudio/best';
+      }
+      final ffmpeg = await _findFfmpeg();
+      if (ffmpeg != null) {
+        final ffmpegIndex = fallbackArgs.indexOf('--ffmpeg-location');
+        if (ffmpegIndex >= 0 && ffmpegIndex + 1 < fallbackArgs.length) {
+          fallbackArgs[ffmpegIndex + 1] = ffmpeg;
+        } else {
+          final outputIndex = fallbackArgs.indexOf('--output');
+          fallbackArgs.insertAll(outputIndex, ['--ffmpeg-location', ffmpeg]);
+        }
+      }
+      final firstFailure = result.$3;
+      result = await run(fallbackArgs);
+      if (result.$1 != 0) {
+        result = (
+          result.$1,
+          result.$2,
+          'Selected format failed:\n$firstFailure\nFallback format failed:\n${result.$3}',
+        );
+      }
+    }
+    final stdout = result.$2;
+    final stderr = result.$3;
+    if (result.$1 != 0) {
+      if (RegExp(r'ffmpeg.*(?:not found|not installed|could not be found)',
+              caseSensitive: false)
+          .hasMatch(stderr)) {
+        throw MediaExtractorException(
+          'Nguồn này tách video và âm thanh thành hai luồng; cần cài FFmpeg để ghép thành video.',
+          'yt-dlp cần FFmpeg để ghép các luồng media:\n$stderr',
+        );
+      }
+      throw _extractorError(stderr);
+    }
     onProgress?.call(1);
     final printedPath = stdout
         .toString()
