@@ -556,6 +556,21 @@ class YtDlpService {
     final diagnostic = stderr.trim().isEmpty
         ? 'yt-dlp báo lỗi nhưng không trả về log stderr.'
         : stderr.trim();
+    final normalized = stderr
+        .replaceAll(r'\.', '.')
+        .replaceAll(r'\:', ':')
+        .replaceAll(r'\/', '/');
+    var decoded = normalized;
+    try {
+      decoded = Uri.decodeComponent(normalized);
+    } on FormatException {
+      // Keep the original diagnostic when Facebook returns malformed escapes.
+    }
+    final isFacebookStory =
+        RegExp(r'facebook\.com/stories/', caseSensitive: false)
+                .hasMatch(normalized) ||
+            RegExp(r'facebook\.com/stories/', caseSensitive: false)
+                .hasMatch(decoded);
     if (RegExp(
       r'(could not copy.*cookie|failed to decrypt.*cookie|could not find.*cookie.*database|cookies from browser|database.*locked|locked.*cookie)',
       caseSensitive: false,
@@ -565,9 +580,18 @@ class YtDlpService {
         'Không thể nạp cookie từ trình duyệt đã chọn:\n$diagnostic',
       );
     }
+    if (isFacebookStory &&
+        RegExp(r'facebook\.com/login\.php|facebook\.com/checkpoint',
+                caseSensitive: false)
+            .hasMatch(normalized)) {
+      return MediaExtractorException(
+        'Facebook Stories (/stories/…) hiện chưa được app hỗ trợ. Link bị chuyển sang login.php trước khi yt-dlp tìm thấy URL media. Phiên trình duyệt có thể giúp với Reel/video Facebook được hỗ trợ, nhưng chưa bổ sung khả năng tải Stories.',
+        'Facebook Story chuyển hướng sang trang đăng nhập:\n$diagnostic',
+      );
+    }
     if (RegExp(r'facebook\.com/login\.php|facebook\.com/checkpoint',
             caseSensitive: false)
-        .hasMatch(stderr)) {
+        .hasMatch(normalized)) {
       return MediaExtractorException(
         'Facebook yêu cầu đăng nhập. Bật “Dùng phiên Facebook” và chọn trình duyệt đang đăng nhập; nội dung riêng tư hoặc Story có thể vẫn không truy cập được.',
         'Lỗi yt-dlp khi lấy URL Facebook:\n$diagnostic',
