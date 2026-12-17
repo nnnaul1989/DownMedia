@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import '../../download/data/download_service.dart';
 import '../../media/data/media_scanner.dart';
+import '../../media/data/browser_session_settings.dart';
 import '../../media/data/yt_dlp_service.dart';
 import '../../media/domain/media_item.dart';
 import '../../history/data/download_history_service.dart';
@@ -28,6 +29,7 @@ class _HomePageState extends State<HomePage> {
   late final DownloadService _downloads;
   final _history = DownloadHistoryService();
   final _locations = SaveLocationService();
+  final _browserSessionSettings = BrowserSessionSettings();
   List<MediaItem> _items = [];
   final Set<String> _selected = {};
   final Map<String, String> _qualitySelection = {};
@@ -40,6 +42,8 @@ class _HomePageState extends State<HomePage> {
   double _downloadProgress = 0;
   bool _downloadIndeterminate = false;
   String? _savedFilePath;
+  String? _facebookCookieBrowser;
+  bool _updatingFacebookSession = true;
 
   @override
   void initState() {
@@ -47,6 +51,14 @@ class _HomePageState extends State<HomePage> {
     _ytDlp = YtDlpService();
     _scanner = MediaScanner(ytDlp: _ytDlp);
     _downloads = DownloadService(ytDlp: _ytDlp);
+    _browserSessionSettings.loadFacebookBrowser().then((browser) {
+      if (mounted) {
+        setState(() {
+          _facebookCookieBrowser = browser;
+          _updatingFacebookSession = false;
+        });
+      }
+    });
     _locations.suggestedFolder().then((folder) {
       if (mounted) setState(() => _folder = folder);
     });
@@ -74,6 +86,7 @@ class _HomePageState extends State<HomePage> {
     try {
       final items = await _scanner.scan(
         _urlController.text,
+        cookieBrowser: _facebookCookieBrowser,
         onStatus: (message) {
           if (mounted) setState(() => _status = message);
         },
@@ -109,6 +122,88 @@ class _HomePageState extends State<HomePage> {
     if (folder != null && mounted) setState(() => _folder = folder);
   }
 
+  Future<void> _configureFacebookSession(bool enabled) async {
+    if (!enabled) {
+      setState(() => _updatingFacebookSession = true);
+      try {
+        await _browserSessionSettings.saveFacebookBrowser(null);
+        if (mounted) setState(() => _facebookCookieBrowser = null);
+      } catch (error) {
+        if (mounted) _showSettingsError(error);
+      } finally {
+        if (mounted) setState(() => _updatingFacebookSession = false);
+      }
+      return;
+    }
+
+    final browser = await _chooseFacebookBrowser();
+    if (browser == null || !mounted) return;
+    setState(() => _updatingFacebookSession = true);
+    try {
+      await _browserSessionSettings.saveFacebookBrowser(browser);
+      if (mounted) setState(() => _facebookCookieBrowser = browser);
+    } catch (error) {
+      if (mounted) _showSettingsError(error);
+    } finally {
+      if (mounted) setState(() => _updatingFacebookSession = false);
+    }
+  }
+
+  Future<String?> _chooseFacebookBrowser() async {
+    String? selected;
+    return showDialog<String>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Chọn trình duyệt đã đăng nhập Facebook'),
+          content: SizedBox(
+            width: 360,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'App chỉ yêu cầu yt-dlp đọc cookie từ trình duyệt này khi xử lý link Facebook. Cookie không được lưu vào app.',
+                  style: TextStyle(fontSize: 13),
+                ),
+                const SizedBox(height: 10),
+                ...BrowserSessionSettings.supportedBrowsers.entries.map(
+                  (entry) => RadioListTile<String>(
+                    value: entry.key,
+                    groupValue: selected,
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(entry.value),
+                    onChanged: (value) =>
+                        setDialogState(() => selected = value),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Hủy'),
+            ),
+            FilledButton(
+              onPressed: selected == null
+                  ? null
+                  : () => Navigator.pop(dialogContext, selected),
+              child: const Text('Bật phiên Facebook'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showSettingsError(Object error) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+          content: Text('Không lưu được thiết lập phiên đăng nhập: $error')),
+    );
+  }
+
   Future<void> _save() async {
     final folder = _folder;
     final chosen =
@@ -131,7 +226,8 @@ class _HomePageState extends State<HomePage> {
     for (final item in chosen) {
       try {
         final file = await _downloads.download(item, folder,
-            formatSelector: _qualitySelection[item.url], onProgress: (value) {
+            formatSelector: _qualitySelection[item.url],
+            cookieBrowser: _facebookCookieBrowser, onProgress: (value) {
           if (mounted)
             setState(() {
               _downloadIndeterminate = value == null;
@@ -295,6 +391,28 @@ class _HomePageState extends State<HomePage> {
                                 prefixIcon: Icon(Icons.link_rounded),
                                 contentPadding:
                                     EdgeInsets.symmetric(vertical: 17))),
+                        if (Platform.isMacOS) ...[
+                          const SizedBox(height: 4),
+                          SwitchListTile.adaptive(
+                            contentPadding: EdgeInsets.zero,
+                            value: _facebookCookieBrowser != null,
+                            onChanged:
+                                _updatingFacebookSession || _scanning || _saving
+                                    ? null
+                                    : _configureFacebookSession,
+                            secondary: const Icon(Icons.lock_open_rounded,
+                                color: Color(0xFF536456)),
+                            title: const Text('Dùng phiên đăng nhập Facebook',
+                                style: TextStyle(
+                                    fontSize: 13, fontWeight: FontWeight.w600)),
+                            subtitle: Text(
+                              _facebookCookieBrowser == null
+                                  ? 'Tắt mặc định · Chỉ bật nếu Reel yêu cầu đăng nhập'
+                                  : 'Đang dùng ${BrowserSessionSettings.supportedBrowsers[_facebookCookieBrowser]} · Cookie không được lưu trong app',
+                              style: const TextStyle(fontSize: 11),
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 12),
                         Align(
                             alignment: Alignment.centerRight,

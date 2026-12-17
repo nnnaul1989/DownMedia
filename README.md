@@ -24,7 +24,8 @@ Install Flutter for your platform, then run `flutter pub get` followed by `flutt
 - App icons follow the ink-wash artwork across macOS, iOS, Android, Windows, and Linux.
 - The first scan of a dynamic source downloads the official yt-dlp and Deno binaries into the app's Application Support folder and checks their published SHA-256 checksums.
 - Successful downloads are recorded locally with the saved file path, original URL, and save time. On desktop, the history view can open the containing folder.
-- Extractor errors can be copied from the red error panel. Facebook links redirected to `login.php` are reported as login/private-content access issues; the current app does not reuse Facebook browser cookies.
+- On macOS, the optional “Use Facebook browser session” setting lets yt-dlp read cookies from Safari, Chrome, Firefox, Edge, or Brave for Facebook links. It is off by default; the app stores only the selected browser name and does not save cookie values.
+- Extractor errors can be copied from the red error panel. Facebook links redirected to `login.php` are reported as login/private-content access issues.
 - YouTube Shorts use the YouTube extractor. Instagram Reels/Stories and Facebook Reels may work when the extractor can access them. Login-gated, private, DRM-protected, and changing site flows may fail; Facebook Stories are not currently promised.
 - The macOS target is not App Sandbox signed because the app launches yt-dlp and Deno subprocesses. This configuration is intended for local Xcode builds, not Mac App Store distribution.
 

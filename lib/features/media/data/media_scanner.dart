@@ -18,7 +18,7 @@ class MediaScanner {
       RegExp(r'\.(mp4|m4v|mov|webm|mkv)(?:$|[?#])', caseSensitive: false);
 
   Future<List<MediaItem>> scan(String input,
-      {void Function(String message)? onStatus}) async {
+      {void Function(String message)? onStatus, String? cookieBrowser}) async {
     final uri = Uri.tryParse(input.trim());
     if (uri == null ||
         !uri.hasScheme ||
@@ -33,7 +33,7 @@ class MediaScanner {
     }
 
     if (_isDynamicMediaHost(uri.host)) {
-      return _scanDynamic(input, onStatus);
+      return _scanDynamic(input, onStatus, cookieBrowser: cookieBrowser);
     }
 
     final response = await _client.get(uri, headers: const {
@@ -96,7 +96,9 @@ class MediaScanner {
                     ? pagePreview
                     : null)))
         .toList();
-    if (items.isEmpty && _ytDlp != null) return _scanDynamic(input, onStatus);
+    if (items.isEmpty && _ytDlp != null) {
+      return _scanDynamic(input, onStatus, cookieBrowser: cookieBrowser);
+    }
     if (items.isEmpty)
       throw Exception(
           'Không tìm thấy URL video hoặc ảnh trực tiếp trong trang này.');
@@ -104,13 +106,15 @@ class MediaScanner {
   }
 
   Future<List<MediaItem>> _scanDynamic(
-      String url, void Function(String message)? onStatus) async {
+      String url, void Function(String message)? onStatus,
+      {String? cookieBrowser}) async {
     final extractor = _ytDlp;
     if (extractor == null) {
       throw Exception(
           'Nguồn video này cần bộ trích xuất macOS; hiện chưa hỗ trợ trên nền tảng này.');
     }
-    return extractor.scan(url, onStatus: onStatus);
+    return extractor.scan(url,
+        onStatus: onStatus, cookieBrowser: cookieBrowser);
   }
 
   bool _isDynamicMediaHost(String host) {

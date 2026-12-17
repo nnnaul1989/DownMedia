@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
+import 'browser_session_settings.dart';
 import '../domain/media_item.dart';
 
 class MediaExtractorException implements Exception {
@@ -31,6 +32,7 @@ class YtDlpService {
   Future<List<MediaItem>> scan(
     String url, {
     void Function(String message)? onStatus,
+    String? cookieBrowser,
   }) async {
     if (!Platform.isMacOS) {
       throw UnsupportedError(
@@ -50,6 +52,7 @@ class YtDlpService {
       'deno:${engines.deno.path}',
       '--remote-components',
       'ejs:github',
+      ..._facebookCookieArgs(uri, cookieBrowser),
       '--dump-single-json',
       '--skip-download',
       if (isPlaylist) ...['--no-flat-playlist', '--playlist-end', '100'] else
@@ -86,7 +89,9 @@ class YtDlpService {
   }
 
   Future<File> download(MediaItem item, String directory,
-      {String? formatSelector, void Function(double?)? onProgress}) async {
+      {String? formatSelector,
+      String? cookieBrowser,
+      void Function(double?)? onProgress}) async {
     if (!Platform.isMacOS) {
       throw UnsupportedError(
           'Tải từ nguồn đặc biệt hiện được bật trên macOS trước.');
@@ -107,6 +112,7 @@ class YtDlpService {
       'deno:${engines.deno.path}',
       '--remote-components',
       'ejs:github',
+      ..._facebookCookieArgs(Uri.tryParse(item.url), cookieBrowser),
       '--no-playlist',
       '--newline',
       '--progress',
@@ -333,6 +339,19 @@ class YtDlpService {
     return !uri.queryParameters.containsKey('v');
   }
 
+  List<String> _facebookCookieArgs(Uri? uri, String? browser) {
+    if (uri == null ||
+        browser == null ||
+        !BrowserSessionSettings.supportedBrowsers.containsKey(browser)) {
+      return const [];
+    }
+    final host = uri.host.toLowerCase();
+    final isFacebook = host == 'fb.watch' ||
+        host == 'facebook.com' ||
+        host.endsWith('.facebook.com');
+    return isFacebook ? ['--cookies-from-browser', browser] : const [];
+  }
+
   MediaItem? _playlistItem(Map entry, Map<String, dynamic> playlist, Uri base,
       {required bool ffmpegAvailable}) {
     final id = entry['id']?.toString();
@@ -537,11 +556,20 @@ class YtDlpService {
     final diagnostic = stderr.trim().isEmpty
         ? 'yt-dlp báo lỗi nhưng không trả về log stderr.'
         : stderr.trim();
+    if (RegExp(
+      r'(could not copy.*cookie|failed to decrypt.*cookie|could not find.*cookie.*database|cookies from browser|database.*locked|locked.*cookie)',
+      caseSensitive: false,
+    ).hasMatch(stderr)) {
+      return MediaExtractorException(
+        'Không đọc được phiên đăng nhập từ trình duyệt đã chọn. Hãy mở trình duyệt, đăng nhập Facebook và cấp quyền đọc dữ liệu trình duyệt cho Media Saver nếu macOS hỏi.',
+        'Không thể nạp cookie từ trình duyệt đã chọn:\n$diagnostic',
+      );
+    }
     if (RegExp(r'facebook\.com/login\.php|facebook\.com/checkpoint',
             caseSensitive: false)
         .hasMatch(stderr)) {
       return MediaExtractorException(
-        'Facebook chuyển liên kết sang trang đăng nhập. Story có thể cần đăng nhập hoặc không được chia sẻ công khai; app hiện chưa dùng phiên đăng nhập Facebook.',
+        'Facebook yêu cầu đăng nhập. Bật “Dùng phiên Facebook” và chọn trình duyệt đang đăng nhập; nội dung riêng tư hoặc Story có thể vẫn không truy cập được.',
         'Lỗi yt-dlp khi lấy URL Facebook:\n$diagnostic',
       );
     }

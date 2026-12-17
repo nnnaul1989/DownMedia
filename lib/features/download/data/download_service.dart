@@ -13,13 +13,17 @@ class DownloadService {
   final YtDlpService? _ytDlp;
 
   Future<File> download(MediaItem item, String directory,
-      {String? formatSelector, void Function(double?)? onProgress}) async {
+      {String? formatSelector,
+      String? cookieBrowser,
+      void Function(double?)? onProgress}) async {
     if (item.provider == MediaProvider.ytDlp) {
       final extractor = _ytDlp;
       if (extractor == null)
         throw Exception('Bộ tải nguồn video đặc biệt chưa được khởi tạo.');
       return extractor.download(item, directory,
-          formatSelector: formatSelector, onProgress: onProgress);
+          formatSelector: formatSelector,
+          cookieBrowser: cookieBrowser,
+          onProgress: onProgress);
     }
     final response =
         await _client.send(http.Request('GET', Uri.parse(item.url)));
