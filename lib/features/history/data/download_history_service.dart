@@ -83,4 +83,22 @@ class DownloadHistoryService {
           'Không mở được thư mục: ${result.stderr.toString().trim()}');
     }
   }
+
+  Future<void> revealFile(String filePath) async {
+    late final ProcessResult result;
+    if (Platform.isMacOS) {
+      result = await Process.run('open', ['-R', filePath]);
+    } else if (Platform.isWindows) {
+      result = await Process.run('explorer.exe', ['/select,', filePath]);
+    } else if (Platform.isLinux) {
+      result = await Process.run('xdg-open', [File(filePath).parent.path]);
+    } else {
+      throw UnsupportedError(
+          'Hiện file trong thư mục hiện chỉ hỗ trợ trên máy tính.');
+    }
+    if (result.exitCode != 0) {
+      throw Exception(
+          'Không hiện được tệp: ${result.stderr.toString().trim()}');
+    }
+  }
 }

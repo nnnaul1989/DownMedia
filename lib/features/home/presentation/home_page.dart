@@ -39,7 +39,7 @@ class _HomePageState extends State<HomePage> {
   bool _error = false;
   double _downloadProgress = 0;
   bool _downloadIndeterminate = false;
-  String? _savedFolder;
+  String? _savedFilePath;
 
   @override
   void initState() {
@@ -121,6 +121,7 @@ class _HomePageState extends State<HomePage> {
       _saving = true;
       _downloadProgress = 0;
       _downloadIndeterminate = false;
+      _savedFilePath = null;
       _status = 'Đang tải 0/${chosen.length}…';
     });
     var done = 0;
@@ -141,7 +142,7 @@ class _HomePageState extends State<HomePage> {
             });
         });
         done++;
-        _savedFolder = File(file.path).parent.path;
+        _savedFilePath = file.path;
         try {
           await _history.add(DownloadRecord(
             filePath: file.path,
@@ -151,6 +152,7 @@ class _HomePageState extends State<HomePage> {
                 ? DownloadRecordKind.video
                 : DownloadRecordKind.photo,
             sizeBytes: await file.length(),
+            thumbnailUrl: item.thumbnailUrl,
           ));
         } catch (error) {
           historyFailures.add('${item.fileName}: $error');
@@ -183,11 +185,11 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  Future<void> _openSavedFolder() async {
-    final path = _savedFolder;
+  Future<void> _revealSavedFile() async {
+    final path = _savedFilePath;
     if (path == null) return;
     try {
-      await _history.openFolder(path);
+      await _history.revealFile(path);
     } catch (error) {
       if (mounted)
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -206,7 +208,20 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _openHistory() async {
     await Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => HistoryPage(service: _history)));
+      builder: (_) => HistoryPage(
+        service: _history,
+        onRedownload: _redownloadRecord,
+      ),
+    ));
+  }
+
+  Future<void> _redownloadRecord(DownloadRecord record) async {
+    Navigator.of(context).pop();
+    if (!mounted) return;
+    _urlController.text = record.originalUrl;
+    await _scan();
+    if (!mounted || _items.isEmpty) return;
+    await _save();
   }
 
   Future<void> _copyErrorLog() async {
@@ -408,15 +423,15 @@ class _HomePageState extends State<HomePage> {
                                         fontSize: 12,
                                         color: Color(0xFF536456)))),
                           ],
-                          if (!_saving && _savedFolder != null) ...[
+                          if (!_saving && _savedFilePath != null) ...[
                             const SizedBox(height: 12),
                             SizedBox(
                                 width: double.infinity,
                                 child: OutlinedButton.icon(
-                                    onPressed: _openSavedFolder,
-                                    icon:
-                                        const Icon(Icons.folder_open_outlined),
-                                    label: const Text('Mở thư mục đã lưu'))),
+                                    onPressed: _revealSavedFile,
+                                    icon: const Icon(
+                                        Icons.drive_file_move_outline),
+                                    label: const Text('Hiện file vừa lưu'))),
                           ],
                           SizedBox(
                               width: double.infinity,
@@ -533,6 +548,9 @@ class _MediaTile extends StatelessWidget {
   final ValueChanged<String> onQualityChanged;
   @override
   Widget build(BuildContext context) {
+    final accent = item.kind == MediaKind.video
+        ? const Color(0xFF596E62)
+        : const Color(0xFFA36D4D);
     final selected = selectedFormat ??
         (item.qualityOptions.isEmpty
             ? null
@@ -543,9 +561,23 @@ class _MediaTile extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-          color: const Color(0xFFF9F6EF).withValues(alpha: .95),
-          border: Border.all(color: const Color(0xFFD8D0C0)),
-          borderRadius: BorderRadius.circular(12)),
+          color: this.selected
+              ? accent.withValues(alpha: .075)
+              : const Color(0xFFF9F6EF).withValues(alpha: .97),
+          border: Border(
+            left: BorderSide(color: accent.withValues(alpha: .72), width: 3),
+            top: const BorderSide(color: Color(0xFFD8D0C0)),
+            right: const BorderSide(color: Color(0xFFD8D0C0)),
+            bottom: const BorderSide(color: Color(0xFFD8D0C0)),
+          ),
+          borderRadius: BorderRadius.circular(12),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF29291F).withValues(alpha: .035),
+              blurRadius: 9,
+              offset: const Offset(0, 3),
+            ),
+          ]),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Checkbox(
             value: this.selected,

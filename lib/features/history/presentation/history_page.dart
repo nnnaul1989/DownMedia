@@ -1,13 +1,17 @@
 // ignore: deprecated_member_use
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../data/download_history_service.dart';
 import '../domain/download_record.dart';
 
 class HistoryPage extends StatefulWidget {
-  const HistoryPage({super.key, required this.service});
+  const HistoryPage(
+      {super.key, required this.service, required this.onRedownload});
 
   final DownloadHistoryService service;
+  final Future<void> Function(DownloadRecord record) onRedownload;
 
   @override
   State<HistoryPage> createState() => _HistoryPageState();
@@ -111,7 +115,7 @@ class _HistoryPageState extends State<HistoryPage> {
 
   Future<void> _openFolder(DownloadRecord record) async {
     try {
-      await widget.service.openFolder(record.folderPath);
+      await widget.service.revealFile(record.filePath);
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -248,6 +252,8 @@ class _HistoryPageState extends State<HistoryPage> {
                                   }),
                                   onOpenFolder: () =>
                                       _openFolder(visible[index]),
+                                  onRedownload: () =>
+                                      widget.onRedownload(visible[index]),
                                 ),
                               )),
                   ]);
@@ -263,67 +269,113 @@ class _HistoryCard extends StatelessWidget {
   const _HistoryCard(
       {required this.record,
       required this.onOpenFolder,
+      required this.onRedownload,
       required this.selected,
       required this.onSelected});
 
   final DownloadRecord record;
   final VoidCallback onOpenFolder;
+  final VoidCallback onRedownload;
   final bool selected;
   final ValueChanged<bool> onSelected;
 
   @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: const Color(0xFFF8F5ED).withValues(alpha: .96),
-          border: Border.all(color: const Color(0xFFD7CFBE)),
-          borderRadius: BorderRadius.circular(12),
+  Widget build(BuildContext context) {
+    final accent = record.kind == DownloadRecordKind.video
+        ? const Color(0xFF596E62)
+        : const Color(0xFFA36D4D);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF9F6EF).withValues(alpha: .97),
+        border: Border.all(color: const Color(0xFFD7CFBE)),
+        borderRadius: BorderRadius.circular(13),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF29291F).withValues(alpha: .035),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+        Checkbox(
+          value: selected,
+          onChanged: (value) => onSelected(value ?? false),
+          visualDensity: VisualDensity.compact,
+          activeColor: const Color(0xFF34423A),
         ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Checkbox(
-                value: selected,
-                onChanged: (value) => onSelected(value ?? false)),
-            Icon(
-                record.kind == DownloadRecordKind.video
-                    ? Icons.movie_outlined
-                    : Icons.image_outlined,
-                color: const Color(0xFF435841)),
-            const SizedBox(width: 9),
-            Expanded(
-                child: Text(record.fileName,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF28312B)))),
-          ]),
-          const SizedBox(height: 10),
-          Text('Dung lượng: ${_formatSize(record.sizeBytes)}',
-              style: const TextStyle(fontSize: 11, color: Color(0xFF77796F))),
-          const SizedBox(height: 7),
-          const Text('Đường dẫn tệp',
-              style: TextStyle(fontSize: 11, color: Color(0xFF77796F))),
-          SelectableText(record.filePath,
-              style: const TextStyle(fontSize: 12, color: Color(0xFF3B433D))),
-          const SizedBox(height: 7),
-          const Text('URL gốc',
-              style: TextStyle(fontSize: 11, color: Color(0xFF77796F))),
-          SelectableText(record.originalUrl,
-              maxLines: 3,
-              style: const TextStyle(fontSize: 12, color: Color(0xFF3B433D))),
-          const SizedBox(height: 7),
-          Text('Đã lưu: ${_formatDate(record.savedAt)}',
-              style: const TextStyle(fontSize: 11, color: Color(0xFF77796F))),
-          const SizedBox(height: 6),
-          Align(
-            alignment: Alignment.centerRight,
-            child: OutlinedButton.icon(
-              onPressed: onOpenFolder,
-              icon: const Icon(Icons.folder_open_outlined, size: 18),
-              label: const Text('Mở thư mục'),
+        _HistoryThumbnail(record: record),
+        const SizedBox(width: 12),
+        Expanded(
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(record.fileName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                    color: Color(0xFF28312B))),
+            const SizedBox(height: 5),
+            Wrap(
+                spacing: 8,
+                runSpacing: 3,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: .11),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                        record.kind == DownloadRecordKind.video
+                            ? 'VIDEO'
+                            : 'ẢNH',
+                        style: TextStyle(
+                            fontSize: 9,
+                            letterSpacing: .7,
+                            fontWeight: FontWeight.w700,
+                            color: accent)),
+                  ),
+                  Text(_formatSize(record.sizeBytes),
+                      style: const TextStyle(
+                          fontSize: 10, color: Color(0xFF77796F))),
+                  Text(_formatDate(record.savedAt),
+                      style: const TextStyle(
+                          fontSize: 10, color: Color(0xFF77796F))),
+                ]),
+            const SizedBox(height: 3),
+            Tooltip(
+              message: '${record.filePath}\n${record.originalUrl}',
+              child: Text(record.originalUrl,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style:
+                      const TextStyle(fontSize: 10, color: Color(0xFF85877E))),
             ),
+          ]),
+        ),
+        const SizedBox(width: 4),
+        Column(mainAxisSize: MainAxisSize.min, children: [
+          IconButton(
+            tooltip: 'Hiện file trong thư mục',
+            visualDensity: VisualDensity.compact,
+            onPressed: onOpenFolder,
+            icon: const Icon(Icons.drive_file_move_outline, size: 19),
+          ),
+          IconButton.filledTonal(
+            tooltip: 'Tải lại',
+            visualDensity: VisualDensity.compact,
+            onPressed: onRedownload,
+            icon: const Icon(Icons.download_rounded, size: 18),
           ),
         ]),
-      );
+      ]),
+    );
+  }
 
   String _formatDate(DateTime value) {
     final local = value.toLocal();
@@ -344,6 +396,51 @@ class _HistoryCard extends StatelessWidget {
       unit++;
     }
     return '${value.toStringAsFixed(unit == 0 ? 0 : 1)} ${units[unit]}';
+  }
+}
+
+class _HistoryThumbnail extends StatelessWidget {
+  const _HistoryThumbnail({required this.record});
+
+  final DownloadRecord record;
+
+  @override
+  Widget build(BuildContext context) {
+    final image = record.thumbnailUrl;
+    final isPhoto = record.kind == DownloadRecordKind.photo;
+    Widget fallback() => Container(
+          color: const Color(0xFFE9E5DB),
+          alignment: Alignment.center,
+          child: Icon(
+            isPhoto ? Icons.image_outlined : Icons.play_arrow_rounded,
+            color: const Color(0xFF657267),
+            size: 27,
+          ),
+        );
+
+    Widget localImage() => Image.file(
+          File(record.filePath),
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => fallback(),
+        );
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(9),
+      child: SizedBox(
+        width: 70,
+        height: 64,
+        child: image != null && image.startsWith('http')
+            ? Image.network(
+                image,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) =>
+                    isPhoto ? localImage() : fallback(),
+              )
+            : isPhoto
+                ? localImage()
+                : fallback(),
+      ),
+    );
   }
 }
 
